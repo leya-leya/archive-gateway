@@ -2,5 +2,7 @@
   "server_url": "https://your-gateway.example.com",
   "sync_token": "change_me_to_another_long_random_token",
   "archive_root": "C:/Users/YourName/Documents/个人档案",
-  "insecure_skip_verify": false
+  "insecure_skip_verify": false,
+  "notify_on_failure": true,
+  "notify_after_failures": 2
 }

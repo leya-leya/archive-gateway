@@ -8,8 +8,10 @@
 
 import csv
 import json
+import os
 import re
 import ssl
+import subprocess
 import sys
 import traceback
 import urllib.request
@@ -22,6 +24,7 @@ CONFIG_PATH = SCRIPT_DIR / "config.json"
 STATE_DIR = SCRIPT_DIR / ".sync_state"
 APPLIED_IDS_FILE = STATE_DIR / "applied_ids.txt"
 LOG_FILE = STATE_DIR / "sync.log"
+FAIL_COUNT_FILE = STATE_DIR / "fail_count.txt"
 
 
 def log(msg: str) -> None:
@@ -31,6 +34,60 @@ def log(msg: str) -> None:
         print(line)
     with LOG_FILE.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
+
+
+def read_fail_count() -> int:
+    try:
+        return max(0, int(FAIL_COUNT_FILE.read_text(encoding="utf-8").strip()))
+    except Exception:
+        return 0
+
+
+def write_fail_count(count: int) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    FAIL_COUNT_FILE.write_text(str(max(0, count)), encoding="utf-8")
+
+
+def notify_failure(title: str, message: str) -> None:
+    """Best-effort system notification on failure (zero third-party deps)."""
+    try:
+        if sys.platform == "win32":
+            ps_script = (
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
+                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;"
+                "$t = [System.Security.SecurityElement]::Escape($env:AG_NOTIFY_TITLE);"
+                "$m = [System.Security.SecurityElement]::Escape($env:AG_NOTIFY_MSG);"
+                "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+                "$xml.LoadXml(\"<toast><visual><binding template='ToastText02'><text id='1'>$t</text><text id='2'>$m</text></binding></visual></toast>\");"
+                "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);"
+                "$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';"
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast);"
+            )
+            env = os.environ.copy()
+            env["AG_NOTIFY_TITLE"] = title
+            env["AG_NOTIFY_MSG"] = message
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
+                timeout=10,
+                check=False,
+            )
+        elif sys.platform == "darwin":
+            script = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run"
+            subprocess.run(
+                ["osascript", "-e", script, title, message],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+    except Exception:
+        # Never fail the sync task itself due to notification errors
+        pass
 
 
 def load_config() -> dict:
@@ -227,6 +284,27 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+        if read_fail_count() > 0:
+            write_fail_count(0)
+    except Exception as exc:
         log("同步异常:\n" + traceback.format_exc().rstrip())
+        fail_count = read_fail_count() + 1
+        write_fail_count(fail_count)
+        try:
+            cfg = load_config()
+        except Exception:
+            cfg = {}
+        notify_on_failure = bool(cfg.get("notify_on_failure", True))
+        try:
+            threshold = max(1, int(cfg.get("notify_after_failures", 2)))
+        except Exception:
+            threshold = 2
+        if notify_on_failure and fail_count >= threshold:
+            err_text = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+            if len(err_text) > 100:
+                err_text = err_text[:97] + "..."
+            notify_failure(
+                f"Archive Gateway 同步失败（连续 {fail_count} 次）",
+                f"{err_text}（详情见 .sync_state/sync.log）",
+            )
         raise

@@ -191,7 +191,9 @@ cp config.example.json config.json
   "server_url": "https://your-gateway.example.com",
   "sync_token": "与服务端 SYNC_TOKEN 一致",
   "archive_root": "C:/Users/YourName/Documents/个人档案",
-  "insecure_skip_verify": false
+  "insecure_skip_verify": false,
+  "notify_on_failure": true,
+  "notify_after_failures": 2
 }
 ```
 
@@ -201,6 +203,18 @@ cp config.example.json config.json
 | `sync_token` | 与服务端 `.env.local` 中的 `SYNC_TOKEN` 保持一致 |
 | `archive_root` | 本地档案根目录（不存在的子目录会自动创建） |
 | `insecure_skip_verify` | 可选，默认 `false`；仅在使用自签 HTTPS 证书时设为 `true` |
+| `notify_on_failure` | 可选，默认 `true`；同步连续失败达到阈值时发送系统通知 |
+| `notify_after_failures` | 可选，默认 `2`；连续失败多少次后弹窗提醒（成功一次后自动清零） |
+
+#### 失败提醒在不同系统下的表现
+
+同步脚本保持**零第三方依赖**，仅在同步失败且达到连续失败次数阈值时尝试发送系统通知（成功时完全静默）：
+
+| 系统 | 表现 | 实现方式 |
+| --- | --- | --- |
+| **Windows** | 右下角弹出原生系统通知（Toast） | 调用系统自带 PowerShell（隐藏窗口），不依赖额外包 |
+| **macOS** | 右上角弹出原生系统通知 | 调用系统自带 `osascript` |
+| **Linux / 其他** | 不弹窗，仅写入日志并返回非零退出码 | 可查看 `.sync_state/sync.log` 或配合 `cron` 邮件告警 |
 
 先手动运行一次验证：
 
