@@ -1,0 +1,11 @@
+services:
+  archive-gateway:
+    build: .
+    container_name: archive-gateway
+    restart: unless-stopped
+    env_file:
+      - .env.local
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./data:/app/data

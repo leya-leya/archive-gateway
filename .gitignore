@@ -1,0 +1,24 @@
+# Dependencies & build outputs
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Secrets & local environment
+.env
+.env.local
+.env.*.local
+sync-client/config.json
+
+# Runtime state & user data
+server/data/*.jsonl
+sync-client/.sync_state/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
